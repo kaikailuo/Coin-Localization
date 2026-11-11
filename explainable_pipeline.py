@@ -43,6 +43,18 @@ def explain_canny(image: np.ndarray, *, sigma=1.2, kernel_size=5, low=50, high=1
     if kernel_size < 1 or kernel_size % 2 != 1 or sigma < 0 or not 0 <= low < high:
         raise ValueError("Invalid Gaussian kernel or Canny thresholds")
     smooth = cv2.GaussianBlur(gray, (kernel_size, kernel_size), sigma)
+    return canny_from_smoothed(gray, smooth, low=low, high=high)
+
+
+def canny_from_smoothed(
+    gray: np.ndarray, smooth: np.ndarray, *, low: float = 50, high: float = 120
+) -> CannyTrace:
+    """Trace Canny on preprocessed pixels; retain gray for visualization."""
+    if (smooth.ndim != 2 or smooth.size == 0 or smooth.dtype != np.uint8
+            or gray.shape != smooth.shape or gray.dtype != np.uint8):
+        raise ValueError("Expected matching nonempty uint8 grayscale images")
+    if not 0 <= low < high:
+        raise ValueError("Invalid Canny thresholds")
     gx = cv2.Sobel(smooth, cv2.CV_32F, 1, 0, ksize=3)
     gy = cv2.Sobel(smooth, cv2.CV_32F, 0, 1, ksize=3)
     magnitude = np.hypot(gx, gy)

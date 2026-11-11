@@ -1,0 +1,265 @@
+% !TeX program = xelatex
+\documentclass[UTF8,fontset=fandol,zihao=5,a4paper]{ctexart}
+\XeTeXgenerateactualtext=1
+\usepackage[top=19mm,bottom=17mm,left=20mm,right=20mm]{geometry}
+\usepackage{amsmath,graphicx,booktabs,tabularx,array,xcolor,fancyhdr}
+\usepackage[font=small,labelfont=bf,labelsep=quad,skip=4pt,hypcap=false]{caption}
+\usepackage[hidelinks,pdftitle={基于 Canny 与霍夫圆变换的钱币定位}]{hyperref}
+\definecolor{ink}{HTML}{172833}
+\definecolor{accent}{HTML}{146378}
+\definecolor{muted}{HTML}{435865}
+\definecolor{divider}{HTML}{798F98}
+\graphicspath{{figures/}}
+\ctexset{section={format=\Large\bfseries\color{ink},beforeskip=7pt,afterskip=5pt},
+         subsection={format=\large\bfseries\color{accent},beforeskip=6pt,afterskip=4pt}}
+\linespread{1.14}
+\setlength{\parskip}{2pt}
+\setlength{\emergencystretch}{2em}
+\setlength{\headheight}{14pt}
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.24}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{muted}计算机视觉 · 第一次编程作业}
+\fancyhead[R]{\small\color{muted}钱币定位}
+\fancyfoot[C]{\small\color{muted}\thepage}
+\raggedbottom
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\panel}[3]{\begin{minipage}[t]{#1}\centering
+  \includegraphics[width=\linewidth]{#2}\par{\small #3}\end{minipage}}
+\newcommand{\dataset}[4]{\begin{minipage}[t]{.185\linewidth}\raggedright\small
+  \includegraphics[width=\linewidth]{dataset-#1}\par
+  \vspace{1pt}\textbf{\color{accent}#2}\par
+  \textbf{#3 张}\enspace #4
+  \end{minipage}}
+\newcommand{\pair}[2]{#1\kern.28em{\color{divider}\textbar}\kern.28em#2}
+\newenvironment{evidence}{\par\smallskip\noindent\begin{minipage}{\linewidth}\centering}
+  {\end{minipage}\par\smallskip}
+
+\begin{document}
+\begin{center}
+  {\LARGE\bfseries\color{ink}基于 Canny 与霍夫圆变换的钱币定位\par}
+  \vspace{4pt}
+  {\small 罗开炜\enspace 2024211735\enspace 人工智能学院\par}
+\end{center}
+
+\section{任务描述}
+\noindent\textbf{任务一}\enspace 自实现 Canny 与霍夫圆检测，在一张实拍图上定位钱币，分析中间图和投票值。\\
+\textbf{任务二}\enspace 在五类数据上对照自实现与 OpenCV，分别评估提边和圆定位的表现。\\
+\textbf{任务三}\enspace 每次改变一项参数，观察误检、漏检和对应的中间量变化。
+
+\section{实拍钱币定位与过程分析}
+输入一张彩色钱币照片，经预处理、Canny 提边和霍夫圆投票，输出圆心、半径、边缘图和定位图。以下使用同一张 \(640\times480\) 的六币实拍图。
+
+\subsection{图像预处理}
+将彩色图转为灰度 \(I=0.299R+0.587G+0.114B\)，再用 \(5\times5\) 归一化高斯核 \(K_\sigma\propto e^{-(u^2+v^2)/(2\sigma^2)}\)（\(\sigma=1.2\) px）卷积得到 \(S=I*K_\sigma\)。图~\ref{f:pre} 的差值集中在币缘和压印处，平滑减小了这些位置的亮度变化。
+
+\begin{evidence}
+  \panel{.205\linewidth}{real-input}{(a) 实拍输入}\hfill
+  \panel{.205\linewidth}{real-gray}{(b) 灰度 \(I\)}\hfill
+  \panel{.205\linewidth}{real-smooth}{(c) 平滑 \(S\)}\hfill
+  \panel{.205\linewidth}{real-diff}{(d) 差值 \(|I-S|\)}
+  \captionof{figure}{实拍图 \code{85\_1477854258.jpg} 的预处理。图中为原图处理后的裁剪，差值范围为 0–45。}\label{f:pre}
+\end{evidence}
+
+\subsection{Canny 边缘检测}
+\code{canny\_from\_smoothed} 对 \(S\) 用 \(3\times3\) Sobel 算子求水平和垂直导数 \(G_x,G_y\)。
+\[
+  D_x=\begin{bmatrix}-1&0&1\\-2&0&2\\-1&0&1\end{bmatrix},\quad
+  D_y=D_x^{\mathsf T},\qquad M=\sqrt{G_x^2+G_y^2},\quad
+  \theta=\operatorname{atan2}(G_y,G_x).
+\]
+将 \(\theta\bmod 180^\circ\) 量化到 \(0^\circ,45^\circ,90^\circ,135^\circ\)，对应的像素步长记为 \(\mathbf d\)。非极大值抑制（NMS）只保留满足 \(M(\mathbf p)>M(\mathbf p-\mathbf d)\) 且 \(M(\mathbf p)\ge M(\mathbf p+\mathbf d)\) 的像素幅值，得到细化图 \(N\)。
+
+\(N\ge120\) 为强边，\(50\le N<120\) 为弱边。保留强弱候选中含强边的八连通分量。图~\ref{f:canny} 中 NMS 将宽梯度环压成细线，滞后连接接回部分较弱币缘。整图的 \(2\,806\) 个弱边候选保留 \(1\,606\) 个，与 \(2\,684\) 个强边共同参与投票。
+
+\begin{evidence}
+  \panel{.175\linewidth}{real-magnitude}{(a) 梯度幅值}\hfill
+  \panel{.175\linewidth}{real-nms}{(b) NMS}\hfill
+  \panel{.175\linewidth}{real-thresholds}{(c) 双阈值}\hfill
+  \panel{.175\linewidth}{real-retained}{(d) 滞后连接}
+  \captionof{figure}{图~\ref{f:pre} 左上币的局部。(a)(b) 共用灰度尺度，(c) 白色为强边，橙色为弱边。}\label{f:canny}
+\end{evidence}
+
+\clearpage
+\subsection{霍夫圆投票与半径估计}
+圆周法线经过圆心。函数 \code{hough\_circle\_trace} 读取 Canny 保留的边缘及梯度。边缘点 \(\mathbf p\) 对每个整数半径 \(r=12,\ldots,37\) 沿单位梯度 \(\hat{\mathbf g}=(G_x,G_y)/M\) 的正反两向投票，越界票舍弃。
+\[
+  (a,b)=\operatorname{round}(\mathbf p\pm r\hat{\mathbf g}),
+  \qquad A(r,b,a)\leftarrow A(r,b,a)+1 .
+\]
+对各半径层求和并以 \(5\times5\)、\(\sigma=1\) 的高斯核平滑，得到中心投影 \(\widetilde C\)。在 \(7\times7\) 椭圆邻域找局部峰，要求峰值至少为 \(\max(3,0.25\max\widetilde C)\)。按峰值从高到低选中心，跳过与已选中心相距小于 32 px 的候选，最多保留 30 圆。
+
+在候选中心附近的 \(5\times5\) 窗口 \(W\) 中对每层原始票求和，以票最多的一层估计半径。
+\[
+   P_{a,b}(r)=\sum_{(i,j)\in W}A(r,j,i),\qquad
+   \hat r=\arg\max_r P_{a,b}(r).
+\]
+
+\begin{evidence}
+  \panel{.20\linewidth}{real-edges}{(a) 投票输入}\hfill
+  \panel{.20\linewidth}{real-heat}{(b) 平滑中心投影}\hfill
+  \panel{.28\linewidth}{real-profile}{(c) 最强中心的半径票}\hfill
+  \panel{.20\linewidth}{real-final}{(d) 定位结果}
+  \par\smallskip{\small 平滑中心票\quad\raisebox{-0.55\height}{\includegraphics[width=.22\linewidth]{real-votes-80}}}
+  \captionof{figure}{六币实拍图的投票结果。十字标出接受的中心，青色圆为输出。}\label{f:hough}
+\end{evidence}
+
+\subsection{输出定位结果}
+以原图左上角为原点，\(x\) 向右、\(y\) 向下，输出 \((x,y,r)\)（px）并保存边缘及定位图。图~\ref{f:hough} 左上中心 \((203,85)\) 的平滑票为 65.49，高于门槛 16.37。半径 34 px 获 201 票，35 px 获 195 票。全图输出如下，6 圆均匹配参考圆，平均圆心误差 2.18 px、半径误差 0.80 px。
+\[
+  (203,85,34)\quad(326,349,35)\quad(461,156,36)\quad
+  (420,244,31)\quad(145,313,36)\quad(350,250,32)
+\]
+
+\section{自实现与 OpenCV 的性能对照}
+\subsection{五类数据}
+共 214 张图，两种方法逐图配对。图~\ref{f:datasets} 展示各类代表样本。
+
+\begin{evidence}
+  \dataset{brazilian}{Brazilian Coins}{36}{多枚巴西币，币种和排布不同。243 个原始圆标注。}\hfill
+  \dataset{recognition}{EuroCoin\-Recognition}{28}{左为单币实拍，右为多币实拍。全组含 24 张单币、4 张多币，共 68 个圆标注。}\hfill
+  \dataset{vision}{Eurocoin Vision}{96}{纹理、遮挡等实拍。原始 911 框，其中 19 图拟合近似圆。}\hfill
+  \dataset{unlabeled}{无圆标注实拍}{4}{3 张 Commons 与 1 张 scikit-image。图为重叠币堆。}\hfill
+  \dataset{synthetic}{程序合成}{50}{2 张示例，48 张困难图。图示同一布局的无噪与高噪。}
+  \captionof{figure}{五类测试数据。Brazilian 与 EuroCoinRecognition 有上游圆标注，程序合成另将 6 张椭圆代理图单列。}\label{f:datasets}
+\end{evidence}
+
+\clearpage
+\subsection{独立 Canny 对照}
+两法共用等比缩放（\code{INTER\_AREA}，长边至多 640 px）和第 2.1 节的平滑图。Canny 固定 \(3\times3\) Sobel、\(L_2\) 幅值及 50/120 阈值，OpenCV 启用 \code{L2gradient}。五类数据均测耗时。另用 8 张合成噪声图（每档两种布局）评估边缘，距参考圆周 2 px 内的输出边缘占比为\textbf{边缘精确率}，距输出边缘 2 px 内的参考圆周像素占比为\textbf{覆盖率}。
+
+\begin{evidence}
+  \captionof{table}{独立 Canny 的耗时与合成圆周质量}\label{t:canny}
+  \begin{minipage}[t]{.40\linewidth}\centering\small
+  \begin{tabularx}{\linewidth}[t]{@{}Y c@{}}
+    \toprule
+    数据 & ms/图 \(\downarrow\)\\
+    \midrule
+    Brazilian Coins & \pair{17.26}{\textbf{0.70}}\\
+    EuroCoinRecognition & \pair{17.39}{\textbf{0.59}}\\
+    Eurocoin Vision & \pair{17.98}{\textbf{0.73}}\\
+    无圆标注实拍 & \pair{14.80}{\textbf{0.74}}\\
+    程序合成 & \pair{2.73}{\textbf{0.15}}\\
+    \bottomrule
+  \end{tabularx}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{.54\linewidth}\centering\small
+  \begin{tabularx}{\linewidth}[t]{@{}Y c c@{}}
+    \toprule
+    噪声 \(\sigma\) & 精确率 \(\uparrow\) & 覆盖率 \(\uparrow\)\\
+    \midrule
+    0 & \pair{100.0\%}{100.0\%} & \pair{100.0\%}{100.0\%}\\
+    35 & \pair{\textbf{40.0\%}}{39.3\%} & \pair{100.0\%}{100.0\%}\\
+    65 & \pair{3.0\%}{3.0\%} & \pair{99.9\%}{99.9\%}\\
+    90 & \pair{2.8\%}{2.8\%} & \pair{99.4\%}{99.4\%}\\
+    \bottomrule
+  \end{tabularx}
+  \end{minipage}
+  \par\smallskip{\small 每格为自实现 \textbar{} OpenCV，粗体标示按显示精度较优的数值。}
+\end{evidence}
+
+五类数据的 OpenCV 提边耗时均更低。噪声 \(\sigma=90\) 时，两法输出的边缘像素均超过 5 万，只有约 2.8\% 靠近真实轮廓。此时大量散边也能落在圆周附近，覆盖率仍高达 99.4\%，需结合精确率判断。
+
+\subsection{霍夫圆定位对照}
+自实现用自研 Canny 的保留边缘和梯度，OpenCV \code{HoughCircles} 从同一平滑图内部提边（\code{dp}=1.2，\code{param1}=110，\code{param2}=27）。两条定位路径的半径范围均为 12–37 px，最小中心距均为 32 px。表~\ref{t:circle} 的耗时从平滑灰度图算至输出圆，包含各自的提边。
+
+圆心距离与半径差均 \(\le5\) px 才可按误差和从小到大一对一匹配。匹配为 TP，多检为 FP，漏检为 FN。\(P=\mathrm{TP}/(\mathrm{TP}+\mathrm{FP})\)，\(R=\mathrm{TP}/(\mathrm{TP}+\mathrm{FN})\)，\(F_1=2PR/(P+R)\)。组内先累计计数。几何误差 \(d_c,d_r\) 仅平均匹配圆，表中单位为检测尺度 px。缩放系数为 \(s\) 时，原图圆心按 \((u+0.5)/s-0.5\) 逐轴恢复，半径除以 \(s\)。
+
+\begin{evidence}
+  \captionof{table}{圆定位精度与耗时（自实现 \textbar{} OpenCV）}\label{t:circle}
+  \small\setlength{\tabcolsep}{4.5pt}
+  \begin{tabularx}{\linewidth}{@{}Y c c c c c c@{}}
+    \toprule
+    数据（评分图数） & \(P\uparrow\) & \(R\uparrow\) & \(F_1\uparrow\) &
+    \(d_c\downarrow\) & \(d_r\downarrow\) & ms/图 \(\downarrow\)\\
+    \midrule
+    Brazilian Coins（36）
+      & \pair{\textbf{0.909}}{0.816} & \pair{\textbf{0.901}}{0.823}
+      & \pair{\textbf{0.905}}{0.820} & \pair{1.73}{\textbf{1.69}}
+      & \pair{\textbf{1.05}}{1.15} & \pair{54.03}{\textbf{4.54}}\\
+    EuroCoinRecognition（28）
+      & \pair{\textbf{0.829}}{0.817} & \pair{\textbf{1.000}}{0.985}
+      & \pair{\textbf{0.907}}{0.893} & \pair{1.65}{\textbf{1.62}}
+      & \pair{0.79}{\textbf{0.67}} & \pair{40.23}{\textbf{1.37}}\\
+    Eurocoin Vision 近似（19）
+      & \pair{0.183}{\textbf{0.204}} & \pair{\textbf{0.455}}{0.439}
+      & \pair{0.261}{\textbf{0.278}} & \pair{\textbf{1.58}}{1.80}
+      & \pair{\textbf{0.97}}{1.31} & \pair{54.78}{\textbf{4.56}}\\
+    无圆标注实拍（0）
+      & --- & --- & --- & --- & --- & \pair{60.45}{\textbf{4.21}}\\
+    合成示例（2）
+      & \pair{1.000}{1.000} & \pair{1.000}{1.000}
+      & \pair{1.000}{1.000} & \pair{\textbf{0.44}}{0.87}
+      & \pair{\textbf{0.30}}{0.47} & \pair{18.95}{\textbf{0.72}}\\
+    合成困难·精确圆（42）
+      & \pair{\textbf{0.472}}{0.306} & \pair{\textbf{0.802}}{0.794}
+      & \pair{\textbf{0.594}}{0.442} & \pair{\textbf{0.62}}{0.89}
+      & \pair{0.63}{\textbf{0.41}} & \pair{10.85}{\textbf{0.43}}\\
+    合成困难·椭圆代理（6）
+      & \pair{0.250}{\textbf{1.000}} & \pair{0.333}{0.333}
+      & \pair{0.286}{\textbf{0.500}} & \pair{\textbf{1.91}}{2.43}
+      & \pair{\textbf{0.97}}{1.05} & \pair{10.85}{\textbf{0.36}}\\
+    \bottomrule
+  \end{tabularx}
+  \par\smallskip{\small 无圆标注实拍的耗时按全部 4 张图统计。椭圆用等面积圆作代理。}
+\end{evidence}
+
+自实现的 \(F_1\) 在两个上游圆标注集及精确圆困难集更高。以巴西组为例，自实现少 23 个误检和 19 个漏检。Eurocoin Vision 的 132 个近似圆有 57 个超出搜索范围加 5 px 容差，两法均漏掉，自实现另多出 40 个误检。其余 77 图用于计数或目视。无圆标注实拍组共检出 \pair{90}{126} 圆。
+
+两个上游圆标注集上，自实现定位耗时约为 OpenCV 的 12 倍和 29 倍。对 \(E\) 个边缘点和 \(K\) 个半径，三维票箱最多更新 \(2EK\) 次，占用 \(O(KWH)\) 空间，其中 \(W,H\) 为图像宽高。高噪声下，30 圆上限还会影响自实现的输出计数。
+
+\clearpage
+\section{参数敏感性与失效分析}
+用 48 张独立程序合成图逐项改动默认参数。其中 42 张精确圆图用于全组 TP、FP、FN 汇总，另外 6 张椭圆代理图单独统计。下表的变化均由同一开发集运行得到。
+
+\begin{evidence}
+  \captionof{table}{每次改变一个参数的定位结果}\label{t:params}
+  \small
+  \begin{tabularx}{\linewidth}{@{}p{36mm} Y Y@{}}
+    \toprule
+    参数改动 & 自实现 & OpenCV\\
+    \midrule
+    高斯 \(\sigma\) \(0.6\to1.2\to2.0\) & 噪声组 FP \(170\to112\to110\) & 噪声组 FP \(326\to217\to164\)\\
+    Canny 高阈值降低 & \(120\to80\)，弱对比 TP \(12\to16\)，全组 FP \(112\to164\) &
+    内部高阈值 \(110\to70\)，弱对比 TP \(16\to20\)，全组 FP \(217\to304\)\\
+    Canny 低阈值降低 & \(50\to25\)，噪声组 FP \(112\to164\) &
+    内部低阈值由 \code{param1} 决定\\
+    半径上界 \(37\to27\) & 全组 TP \(104\to71\)，FN \(22\to55\) &
+    全组 TP \(97\to76\)，FN \(29\to50\)\\
+    圆心票门槛降低 & 相对票门槛 \(0.25\to0.15\)，全组 TP 均为 104，FP \(112\to125\) &
+    \code{param2} \(27\to15\)，全组 TP \(97\to100\)，FP \(217\to324\)\\
+    最小中心距 \(32\to20\) & 密集组 TP \(20\to24\)，FP 均为 0 &
+    密集组 TP \(21\to24\)，全组 FP \(217\to479\)\\
+    \bottomrule
+  \end{tabularx}
+\end{evidence}
+
+\begin{evidence}
+  \panel{.225\linewidth}{weak-nms}{(a) 弱对比 NMS}\hfill
+  \panel{.225\linewidth}{weak-edges}{(b) 滞后连接}\hfill
+  \panel{.225\linewidth}{crowded-heat}{(c) 相邻圆心峰}\hfill
+  \panel{.225\linewidth}{crowded-final}{(d) 密集定位}\par\smallskip
+  \panel{.225\linewidth}{tilt-edges}{(e) 椭圆边缘}\hfill
+  \panel{.225\linewidth}{tilt-heat}{(f) 倾斜中心票}\hfill
+  \panel{.225\linewidth}{noise90-edges}{(g) 高噪边缘}\hfill
+  \panel{.225\linewidth}{noise90-final}{(h) 高噪定位}
+  \captionof{figure}{主测试集中四类自实现失效案例。(c) 十字标出相邻峰，票值范围 0–40。(f) 票值范围 0–6。}\label{f:fail}
+\end{evidence}
+
+\textbf{阈值与噪声。} 图~\ref{f:fail}(a)(b) 的两枚弱对比币在 NMS 中仍有轮廓，两币均无强种子，连接后的轮廓覆盖为零。降低高阈值找回弱边，但全组误检随之增加。同一布局的噪声标准差从 35 增至 90 时，保留边从 \(1\,441\) 增至 \(25\,498\) 像素，图 (g)(h) 达到 30 圆上限，仅 1 圆匹配。
+
+\textbf{中心间距与圆模型。} 图~\ref{f:fail}(c)(d) 的相邻峰为 24.84、24.55，均高于门槛 9.69。因两中心仅相距 29 px，较低峰被去重。降低间距可找回密集组的圆，也会保留更多伪峰。图 (e)(f) 的椭圆轴比为 0.48，边缘仍完整，但法线方向使投票分散，最近圆心偏离参考约 15–23 px。
+
+\par\smallskip\noindent{\small\textbf{资料与图像来源}\quad
+\href{https://doi.org/10.1109/TPAMI.1986.4767851}{Canny (1986)}，
+\href{https://doi.org/10.1145/361237.361242}{Duda 与 Hart (1972)}，
+\href{https://docs.opencv.org/4.13.0/dd/d1a/group__imgproc__feature.html}{OpenCV 文档}。
+图 1–3 和图 4 首图取自 L. G. Moneda 的
+\href{https://www.kaggle.com/datasets/lgmoneda/br-coins}{Brazilian Coins v2}，沿用
+\href{https://creativecommons.org/licenses/by-nc-sa/4.0/}{CC BY-NC-SA 4.0}。
+图 4 其余材料为 \href{https://github.com/Fraf48/EuroCoinRecognition/tree/ae410d8fd95dcc7ad1a488f5b04f6326e56a2f26}{EuroCoinRecognition} 原图裁剪（\code{IMG\_18.jpg}、\code{IMG\_26.jpg}）、
+\href{https://huggingface.co/datasets/3v3r51nc3/eurocoin-vision-dataset}{Eurocoin Vision}（数据卡 MIT）、
+\href{https://commons.wikimedia.org/wiki/File:A_pile_of_Ukrainian_currency_coins.jpg}{Roman Riabenko 的币堆照}（CC0 1.0）及程序生成图。}
+\end{document}
