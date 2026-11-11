@@ -38,6 +38,12 @@ uv run --locked python -m unittest discover -s tests -v
 
 ## 验证与报告
 
+复跑报告中的实拍实验前，在项目根目录运行下面的命令。它会从固定版本的上游来源下载原图和标注，校验后写入 `data/real/`，共约 440 MB。快速运行使用包内示例图，可直接开始。 [数据准备与来源](data/README.md#下载实拍数据)
+
+```powershell
+uv run --locked python download_datasets.py
+```
+
 - 默认配置下，自实现对干净和含噪合成图各检出 5 个圆，10 个圆均与[真值](data/synthetic_truth.json)一对一匹配。圆心和半径匹配容差均为 5 px，实测最大圆心误差为 1.41 px，最大半径误差为 1 px。实拍示例检出 24 个圆，此处仅统计数量。
 - 默认半径范围对应示例图的像素尺度。密集、遮挡、复杂纹理和倾斜拍摄可能产生误检或漏检。自实现应使用正的 Canny 低阈值，设为 0 会使零响应背景参与弱边缘连接。
 - [实验报告 PDF](report/coin-localization-report.pdf) · [LaTeX 源码](report/coin-localization-report.tex) · [编译与实验复现](report/README.md) · [数据来源与授权](data/README.md) · [代码维护约定](AGENTS.md)

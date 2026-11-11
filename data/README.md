@@ -1,5 +1,19 @@
 # 钱币定位测试数据
 
+## 下载实拍数据
+
+在项目根目录运行以下命令，将报告所需的实拍原图和标注恢复到 `data/real/`。
+
+```powershell
+uv run --locked python download_datasets.py
+```
+
+如已安装 Python 3.11 或更新版本，也可直接运行 `python download_datasets.py`。脚本只使用 Python 标准库。首次运行需联网，下载约 440 MB。脚本按文件校验 SHA-256，重跑时跳过已校验的文件。若提示本地同名文件的校验值不同，先移走该文件再运行。
+
+下载范围包括 Eurocoin Vision 的 96 张图和 `metadata.jsonl`、EuroCoinRecognition 的 28 张图及其 TXT、巴西数据集 v2 的 36 张图及其 LabelMe JSON、Wikimedia Commons 的 3 张原图。巴西数据逐文件下载，只取实验使用的子集。 [下载清单](download_manifest.json) · [泛化子集清单](generalization.json)
+
+## 数据来源
+
 | 来源 | 本地目录 | 图片 | 圆形真值 | 授权信息 |
 | --- | --- | ---: | --- | --- |
 | [Eurocoin Vision Dataset](https://huggingface.co/datasets/3v3r51nc3/eurocoin-vision-dataset/tree/b13452e31062e0bf81320e22fc07ce7bb3eba047) | `real/eurocoin-vision/data/train/` | 96 | 无。原始 `metadata.jsonl` 有 911 个矩形框 | 上游数据卡标为 MIT |
@@ -28,7 +42,7 @@ EuroCoinRecognition 保留原始 JPEG 及原始 TXT，均按上游 Git blob 校�
 | `ukrainian-coin-pile.jpg` | Роман Рябенко | [CC0 1.0](https://commons.wikimedia.org/wiki/File:A_pile_of_Ukrainian_currency_coins.jpg) |
 | `wooden-blocks-and-coins.jpg` | Jernej Furman | [CC BY 2.0](https://commons.wikimedia.org/wiki/File:Wooden_blocks_with_text_LOSS_and_coins_(53156710314).jpg) |
 
-复现时，从 Kaggle v2 ZIP 按清单里的 `archive_image`、`archive_label` 提取指定成员。图片保存到 `image` 指定的位置（相对于 `data/`），标注保存到图片目录下的 `labels/`。从上表下载 Wikimedia Commons 原图并使用列出的本地文件名。
+手动准备时，可从 Kaggle v2 ZIP 按清单里的 `archive_image`、`archive_label` 提取指定成员。图片保存到 `image` 指定的位置（相对于 `data/`），标注保存到图片目录下的 `labels/`。Wikimedia Commons 原图可从上表下载并按表中的文件名保存。
 
 调参时留出巴西子集及清单中的 Eurocoin Vision `capture_group` 整组（文件名前缀）。固定配置后运行这个子集。输出按来源和场景汇总，并记录参考类型及实际参与圆匹配的图片数。
 

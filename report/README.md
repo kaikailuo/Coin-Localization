@@ -15,12 +15,13 @@ xelatex -halt-on-error -interaction=nonstopmode -file-line-error coin-localizati
 
 ## 最新版实验
 
-从仓库根目录运行以下命令。对照脚本读取 [214 张图的主实验清单](../outputs/full-experiment/test_manifest.json) 与清单指向的本地实拍及合成图，并写入独立的 [结果目录](../outputs/report-revision/benchmark/)。
+从仓库根目录先运行 `uv run --locked python download_datasets.py`，将实拍原图和标注下载到 `data/real/`。重跑对照实验还需要保留 [214 张图的主实验清单](../outputs/full-experiment/test_manifest.json) 和 `outputs/full-experiment/generated/test/` 下的 48 张合成测试图。 [数据下载说明](../data/README.md#下载实拍数据)
 
 ~~~powershell
-.\.venv\Scripts\python.exe report/compare_methods.py
-.\.venv\Scripts\python.exe report/make_figures.py
+uv run --locked python report/compare_methods.py
 ~~~
+
+对照结果写入 `outputs/report-revision/benchmark/`。重新生成配图时，准备下节所列的原实验配置、诊断及算法快照，再运行 `uv run --locked python report/make_figures.py`。
 
 - 表 1 读取 `canny_by_dataset.csv` 和 `canny_by_noise.csv`。独立提边统一使用 L2 梯度幅值和 50/120 阈值。只在保有完整目标轮廓的合成高斯噪声序列上评价轮廓精确率与覆盖率。
 - 表 2 读取 `circles_by_reference.csv`。无圆标注实拍的 4 图组中位数由 `per_image.json` 中对应的逐图耗时计算。两法从同一平滑灰度图计时，自实现先执行自研 Canny，OpenCV 由 `HoughCircles` 内部提边。新跑的 428 组圆坐标和匹配计数均与原实验一致。
