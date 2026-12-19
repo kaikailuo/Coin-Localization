@@ -4,6 +4,14 @@
 
 **项目亮点**　自实现 Canny 与霍夫圆跑通了从边缘到定位的完整流程，边缘细化、圆心投票和半径峰值都能用中间图核对。在报告的 36 张巴西钱币实拍图上，自实现定位的 F1 为 0.905，OpenCV 对照为 0.820。[实验报告表 2](report/coin-localization-report.pdf)
 
+## 成果与复现范围
+
+[实验报告 PDF](report/coin-localization-report.pdf) · [报告源码](report/coin-localization-report.tex) · [OpenCV 示例坐标](outputs/detections.json)
+
+![OpenCV 实拍示例的六阶段定位结果](outputs/coins.png/overview.png)
+
+仓库保留三张示例图及定位总览。下方 OpenCV 命令可重新生成各阶段的原尺寸图片。完整实验所需的主实验清单、合成测试集和诊断记录未随仓库发布，详见[实验说明](report/README.md)。
+
 ## 快速运行
 
 在项目根目录使用 Python 3.13 和 uv。仓库自带示例图，可直接运行。
